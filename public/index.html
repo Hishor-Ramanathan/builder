@@ -216,26 +216,28 @@ document.addEventListener('keydown', e => {
 const mstate = {};
 const ms = it => mstate[it.id] ||= { filter: 'all', picks: [], note: '' };
 const pickOf = (it, label) => ms(it).picks.find(p => p.label === label);
+const ytId = m => /^[\w-]{11}$/.test(m.youtube || '') ? m.youtube : ''; // only real-looking ids reach a URL
+const thumb = m => ytId(m) ? `https://i.ytimg.com/vi/${ytId(m)}/hqdefault.jpg` : (m.poster || m.image) ? fileUrl(m.poster || m.image) : '';
 const secs = x => x == null ? '' : x.toFixed(1) + ' s';
 function media(it) {
   const st = ms(it), items = it.items || [];
-  const shown = st.filter === 'video' ? items.filter(m => m.video) : st.filter === 'image' ? items.filter(m => !m.video) : items;
+  const shown = st.filter === 'video' ? items.filter(m => m.video) : st.filter === 'image' ? items.filter(m => m.image) : st.filter === 'yt' ? items.filter(m => m.youtube) : items;
   const chip = (f, t) => `<button class="chip ${st.filter === f ? 'on' : ''}" onclick="ms(view).filter='${f}';media(view)">${t}</button>`;
   const tile = m => { const i = items.indexOf(m), n = st.picks.findIndex(p => p.label === m.label);
-    const src = m.poster || m.image;
+    const src = thumb(m);
     return `<button class="tile ${n >= 0 ? 'on' : ''}" onclick="mediaDetail(view, ${i})" aria-label="${esc(m.label)}${n >= 0 ? ', gewählt Nummer ' + (n + 1) : ''}">
-    ${src ? `<img src="${fileUrl(src)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
-    ${n >= 0 ? `<span class="num">${n + 1}</span>` : ''}${m.video ? `<span class="dur">▶ ${m.duration ? m.duration.toFixed(1) + ' s' : ''}</span>` : ''}
+    ${src ? `<img src="${src}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+    ${n >= 0 ? `<span class="num">${n + 1}</span>` : ''}${m.video ? `<span class="dur">▶ ${m.duration ? m.duration.toFixed(1) + ' s' : ''}</span>` : m.youtube ? '<span class="dur">♪ YouTube</span>' : ''}
     <b>${esc(m.label)}</b><small>${esc(m.note || '')}</small></button>`; };
   const chosen = st.picks.map((p, j) => `<div class="item" style="cursor:default;flex-direction:row;align-items:center;gap:8px;box-sizing:border-box">
     <span class="num" style="position:static">${j + 1}</span>
     <button class="back" style="flex:1;min-width:0;text-align:left" onclick="mediaDetail(view, ${items.findIndex(m => m.label === p.label)})"><b>${esc(p.label)}</b>
-      <span class="label" style="display:block;text-transform:none">${p.in != null || p.out != null ? `${secs(p.in ?? 0)} – ${p.out != null ? secs(p.out) : 'Ende'}` : items.find(m => m.label === p.label)?.video ? 'ganzer Clip' : 'Foto'}${p.note ? ' · ' + esc(p.note) : ''}</span></button>
+      <span class="label" style="display:block;text-transform:none">${p.in != null || p.out != null ? `${secs(p.in ?? 0)} – ${p.out != null ? secs(p.out) : 'Ende'}` : ({ v: 'ganzer Clip', y: 'YouTube' })[(m => m?.video ? 'v' : m?.youtube ? 'y' : '')(items.find(m => m.label === p.label))] || 'Foto'}${p.note ? ' · ' + esc(p.note) : ''}</span></button>
     <button class="btn ghost sm" aria-label="hoch" onclick="mMove(${j},-1)" ${j ? '' : 'disabled'}>↑</button>
     <button class="btn ghost sm" aria-label="runter" onclick="mMove(${j},1)" ${j < st.picks.length - 1 ? '' : 'disabled'}>↓</button></div>`).join('');
   app.innerHTML = `${head(it, esc(it.project || ''))}
   ${it.tldr || it.summary ? `<p style="margin:0">${esc(it.tldr || it.summary)}</p>` : ''}
-  <div class="chips">${chip('all', 'Alle')}${chip('video', 'Videos')}${chip('image', 'Fotos')}${chip('picked', `Gewählt (${st.picks.length})`)}</div>
+  <div class="chips">${chip('all', 'Alle')}${chip('video', 'Videos')}${chip('image', 'Fotos')}${items.some(m => m.youtube) ? chip('yt', 'YouTube') : ''}${chip('picked', `Gewählt (${st.picks.length})`)}</div>
   ${st.filter === 'picked' ? (chosen ? `<div class="list">${chosen}</div>` : '<p class="empty">Noch nichts gewählt.</p>') : `<div class="grid">${shown.map(tile).join('')}</div>`}
   ${owner() ? `<label class="label" for="mnote">Notiz an den Agenten</label><textarea id="mnote" oninput="ms(view).note=this.value">${esc(st.note)}</textarea>
   <button class="btn yes" onclick="mSend()">Senden (${st.picks.length} gewählt)</button>` : ''}
@@ -260,6 +262,7 @@ function mediaDetail(it, i) {
   <h2>${esc(m.label)}${n >= 0 ? ` <span class="pill">Nr. ${n + 1}</span>` : ''}</h2>
   ${m.note ? `<p style="margin:0">${esc(m.note)}</p>` : ''}
   <div class="shot">${m.video ? `<video id="mv" src="${fileUrl(m.video)}" ${m.poster ? `poster="${fileUrl(m.poster)}"` : ''} controls playsinline preload="metadata" style="width:100%;display:block;max-height:60vh;background:#000"></video>`
+    : m.youtube ? `<iframe src="https://www.youtube-nocookie.com/embed/${ytId(m)}?start=${Math.max(0, Math.floor(+m.start || 0))}&playsinline=1" title="${esc(m.label)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="display:block;width:100%;aspect-ratio:16/9;border:0"></iframe><a href="https://www.youtube.com/watch?v=${ytId(m)}&t=${Math.max(0, Math.floor(+m.start || 0))}s" target="_blank" rel="noopener" style="display:block;padding:8px 12px;font-size:14px">Auf YouTube öffnen ↗</a>`
     : `<img src="${fileUrl(m.image)}" alt="${esc(m.label)}">`}</div>
   ${owner() ? `<button class="btn ${p ? 'yes' : 'ghost'}" onclick="mToggle(${i})">${p ? '✓ Genommen (tippen zum Entfernen)' : 'Nehmen'}</button>
   ${m.video ? `<div class="row"><button class="btn ghost" onclick="mMark(${i},'in')">Start hier${p?.in != null ? ': ' + secs(p.in) : ''}</button>

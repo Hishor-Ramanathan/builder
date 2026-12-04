@@ -85,15 +85,16 @@ test('files: videos are served with byte ranges (Safari needs them)', async () =
 
 test('media: picks come back in his order with in/out and notes', async () => {
   await fs.writeFile(path.join(process.env.REQ_DIR, 'shots.json'), JSON.stringify({ kind: 'media', pane: 'w9:p1', title: 'Shots',
-    items: [{ label: 'V12', video: 'g/V12.mp4' }, { label: 'P61', image: 'g/P61.jpg' }, { label: 'V16', video: 'g/V16.mp4' }] }));
+    items: [{ label: 'V12', video: 'g/V12.mp4' }, { label: 'P61', image: 'g/P61.jpg' }, { label: 'V16', video: 'g/V16.mp4' },
+      { label: 'M1', youtube: 'dQw4w9WgXcQ', start: 30, note: 'Song A' }] }));
   const picks = [{ label: 'V12', in: 1, out: 2.64 }, { label: 'P61' }, { label: 'V16', in: 3, out: 1.5, note: 'nur der Jubel' },
-    { label: 'NOPE' }, { label: 'P61' }];
+    { label: 'NOPE' }, { label: 'P61' }, { label: 'M1', note: 'ab dem Refrain' }];
   const r = await call('/api/answer', 'me@x', { request: 'shots', picks, note: 'Gewinner zuletzt' });
   assert.equal(r.status, 200);
-  assert.equal(r.json.sent, '[Builder] media shots: 1. V12 1.0–2.6 s | 2. P61 | 3. V16 1.5–3.0 s "nur der Jubel" | Notiz: Gewinner zuletzt');
+  assert.equal(r.json.sent, '[Builder] media shots: 1. V12 1.0–2.6 s | 2. P61 | 3. V16 1.5–3.0 s "nur der Jubel" | 4. M1 "ab dem Refrain" | Notiz: Gewinner zuletzt');
   assert.match(await fs.readFile(log, 'utf8'), /pane send-text w9:p1 \[Builder\] media shots: 1\. V12/);
   const saved = JSON.parse(await fs.readFile(path.join(process.env.REQ_DIR, 'shots.answer.json'), 'utf8'));
-  assert.deepEqual(saved.picks.map(p => [p.label, p.in, p.out]), [['V12', 1, 2.6], ['P61', null, null], ['V16', 1.5, 3]]);
+  assert.deepEqual(saved.picks.map(p => [p.label, p.in, p.out]), [['V12', 1, 2.6], ['P61', null, null], ['V16', 1.5, 3], ['M1', null, null]]);
   assert.equal(formatAnswer({ kind: 'media', id: 'x', items: [] }, {}), '[Builder] media x: nichts gewählt');
 });
 
