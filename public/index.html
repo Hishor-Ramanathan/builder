@@ -114,11 +114,15 @@ async function answer(body, okMsg) {
 function agent(it) {
   app.innerHTML = `${head(it, esc(it.project))}
   <span class="label">${esc(it.pane)} · ${esc(it.status)}</span>
-  <pre id="tail">${esc(it.tail)}</pre>
-  ${owner() && it.status !== 'working' ? `<label class="label" for="ans">Your message (goes straight into that agent)</label><textarea id="ans"></textarea>
+  ${it.choices?.context?.length ? `<pre style="max-height:none">${esc(it.choices.context.join('\n'))}</pre>` : ''}
+  ${it.choices ? `<p style="font-size:1.15em;font-weight:600;margin:0">${esc(it.choices.question || 'Choose')}</p>
+  ${owner() ? `<div class="list">${it.choices.options.map(o => `<button class="btn ${o.n === 1 ? 'yes' : 'ghost'}" style="text-align:left;padding:12px 16px"
+    onclick="answer({pane:'${esc(it.pane)}',terminal_id:'${esc(it.terminal_id)}',seq:${+it.seq},key:'${o.n}'},'Chose ${o.n}')">${o.n}. ${esc(o.label)}</button>`).join('')}</div>` : ''}
+  <details><summary class="label">Terminal</summary><pre id="tail">${esc(it.tail)}</pre></details>` : `<pre id="tail">${esc(it.tail)}</pre>`}
+  ${owner() && it.status !== 'working' ? `<label class="label" for="ans">${it.choices ? 'Or type something else' : 'Your message (goes straight into that agent)'}</label><textarea id="ans"></textarea>
   <button class="btn yes" onclick="answer({pane:'${esc(it.pane)}',terminal_id:'${esc(it.terminal_id)}',seq:${+it.seq},text:document.getElementById('ans').value},'Sent to ${esc(it.pane)}')">Send</button>` : ''}
   ${commentBox(it)}`;
-  const t = document.getElementById('tail'); t.scrollTop = t.scrollHeight;
+  const t = document.getElementById('tail'); if (t) t.scrollTop = t.scrollHeight;
 }
 
 function pick(it, i, verdicts, notes) {
@@ -262,7 +266,7 @@ function mediaDetail(it, i) {
   <h2>${esc(m.label)}${n >= 0 ? ` <span class="pill">Nr. ${n + 1}</span>` : ''}</h2>
   ${m.note ? `<p style="margin:0">${esc(m.note)}</p>` : ''}
   <div class="shot">${m.video ? `<video id="mv" src="${fileUrl(m.video)}" ${m.poster ? `poster="${fileUrl(m.poster)}"` : ''} controls playsinline preload="metadata" style="width:100%;display:block;max-height:60vh;background:#000"></video>`
-    : m.youtube ? `<iframe src="https://www.youtube-nocookie.com/embed/${ytId(m)}?start=${Math.max(0, Math.floor(+m.start || 0))}&playsinline=1" title="${esc(m.label)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="display:block;width:100%;aspect-ratio:16/9;border:0"></iframe><a href="https://www.youtube.com/watch?v=${ytId(m)}&t=${Math.max(0, Math.floor(+m.start || 0))}s" target="_blank" rel="noopener" style="display:block;padding:8px 12px;font-size:14px">Auf YouTube öffnen ↗</a>`
+    : m.youtube ? `<iframe src="https://www.youtube-nocookie.com/embed/${ytId(m)}?start=${Math.max(0, Math.floor(+m.start || 0))}&playsinline=1" title="${esc(m.label)}" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="display:block;width:100%;aspect-ratio:16/9;border:0"></iframe><a href="https://www.youtube.com/watch?v=${ytId(m)}&t=${Math.max(0, Math.floor(+m.start || 0))}s" target="_blank" rel="noopener" style="display:block;padding:8px 12px;font-size:14px">Auf YouTube öffnen ↗</a>`
     : `<img src="${fileUrl(m.image)}" alt="${esc(m.label)}">`}</div>
   ${owner() ? `<button class="btn ${p ? 'yes' : 'ghost'}" onclick="mToggle(${i})">${p ? '✓ Genommen (tippen zum Entfernen)' : 'Nehmen'}</button>
   ${m.video ? `<div class="row"><button class="btn ghost" onclick="mMark(${i},'in')">Start hier${p?.in != null ? ': ' + secs(p.in) : ''}</button>

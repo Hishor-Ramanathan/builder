@@ -29,9 +29,27 @@ async function readPane(pane) {
   try { return (await herdr('pane', 'read', pane, '--source', 'recent', '--lines', '40')).trimEnd(); }
   catch { return ''; }
 }
-async function sendToPane(pane, text) {
+async function sendToPane(pane, text, enter = true) {
   await herdr('pane', 'send-text', pane, text);
-  await herdr('agent', 'send-keys', pane, 'enter');
+  if (enter) await herdr('agent', 'send-keys', pane, 'enter');
+}
+
+// A numbered menu at the bottom of a pane (e.g. Claude Code's "Do you want to proceed? 1. Yes 2. ... 3. No")
+// becomes { question, options: [{ n, label }] } so the phone shows buttons instead of raw terminal text.
+export function parseChoices(tail) {
+  const lines = String(tail || '').split('\n').slice(-15).map(l => l.replace(/^[\s│|]+|[\s│|]+$/g, ''));
+  const opt = l => /^(?:[❯>›]\s*)?(\d{1,2})\.\s+(.+)$/.exec(l);
+  let end = lines.length - 1;
+  while (end >= 0 && !opt(lines[end])) end--;
+  if (end < 0) return null;
+  let start = end;
+  while (start > 0 && opt(lines[start - 1]) && +opt(lines[start - 1])[1] === +opt(lines[start])[1] - 1) start--;
+  const options = lines.slice(start, end + 1).map(l => ({ n: +opt(l)[1], label: opt(l)[2] }));
+  if (options[0].n !== 1 || options.length < 2) return null;
+  let q = start - 1; while (q >= 0 && !lines[q]) q--;
+  // the lines above the question say what is being approved (e.g. which command), so keep a few
+  const context = lines.slice(Math.max(0, q - 4), Math.max(0, q)).filter(l => l && !/^[.─—-]+$/.test(l));
+  return { question: q >= 0 ? lines[q] : '', context, options };
 }
 
 // --- requests (pick / review / media) written by agents, see AGENT-PROTOCOL.md
@@ -105,6 +123,7 @@ export function checkPane(agents, pane, terminalId, seq) {
 
 async function loadComments() { try { return JSON.parse(await fs.readFile(COMMENTS, 'utf8')); } catch { return []; } }
 
+const withChoices = it => ({ ...it, choices: it.status === 'blocked' ? parseChoices(it.tail) : null });
 async function inbox() {
   const [agents, requests, comments] = await Promise.all([listAgents().catch(() => []), loadRequests(), loadComments()]);
   const open = requests.filter(r => !r.answer);
@@ -114,7 +133,7 @@ async function inbox() {
     .sort((a, b) => WAITING.has(b.agent_status) - WAITING.has(a.agent_status));
   const items = [
     ...open.map(r => ({ ...r, type: r.kind, id: 'req:' + r.id, waiting: true })),
-    ...await Promise.all(sessions.map(async a => ({
+    ...await Promise.all(sessions.map(async a => withChoices({
       waiting: WAITING.has(a.agent_status),
       type: 'agent', id: 'pane:' + a.pane_id + ':' + a.state_change_seq, pane: a.pane_id, terminal_id: a.terminal_id,
       seq: a.state_change_seq, status: a.agent_status, title: a.terminal_title_stripped || a.pane_id,
@@ -211,6 +230,9 @@ export const server = http.createServer(async (req, res) => {
         if (r.kind === 'media') body.picks = mediaPicks(r, body);
         if (r.kind === 'review') body.markers = reviewMarkers(body);
         pane = r.pane; text = formatAnswer(r, body); reqFile = path.join(REQ_DIR, r.id + '.answer.json');
+      } else if (body.key != null) {
+        if (!/^\d{1,2}$/.test(String(body.key))) return send(res, 400, { error: 'bad choice' });
+        text = String(body.key);
       } else {
         text = `${String(body.text || '').trim()}`;
         if (!text) return send(res, 400, { error: 'Write an answer first.' });
@@ -219,7 +241,7 @@ export const server = http.createServer(async (req, res) => {
         if (!PANE_RE.test(pane)) return send(res, 400, { error: 'bad pane' });
         const problem = checkPane(await listAgents(), pane, body.terminal_id, body.seq);
         if (problem) return send(res, 409, { error: problem });
-        await sendToPane(pane, text);
+        await sendToPane(pane, text, body.key == null); // a menu takes the digit alone; Enter would land in the next prompt
       }
       if (reqFile) await fs.writeFile(reqFile, JSON.stringify({ ...body, text, by: me.login, at: new Date().toISOString() }, null, 1));
       return send(res, 200, { ok: true, sent: text });

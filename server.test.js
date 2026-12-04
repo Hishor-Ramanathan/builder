@@ -16,7 +16,7 @@ case "$1 $2" in
 esac
 `, { mode: 0o755 });
 Object.assign(process.env, { HERDR: fake, OWNER: 'me@x', REQ_DIR: path.join(tmp, 'req'), DATA_DIR: tmp, PORT: '0' });
-const { server, formatAnswer, checkPane } = await import('./server.js');
+const { server, formatAnswer, checkPane, parseChoices } = await import('./server.js');
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const call = (p, user, body) => fetch(base + p, {
@@ -117,4 +117,26 @@ test('dismiss: request leaves the inbox, idle agent is told, only once', async (
   const { json } = await call('/api/inbox', 'me@x');
   assert.ok(!json.items.some(i => i.id === 'req:old'));
   assert.match(await fs.readFile(log, 'utf8'), /pane send-text w9:p1 \[Builder\] review old: dismissed/);
+});
+
+test('numbered menu in a pane becomes buttons; a choice sends the digit without Enter', async () => {
+  const tail = `| log --oneline -1
+ ......
+ Rule Bash(git push *) from user settings overrides auto mode.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for: python3 *
+   3. No
+ ↑ 1 more line
+ Esc to cancel · Tab to amend`;
+  assert.deepEqual(parseChoices(tail), { question: 'Do you want to proceed?',
+    context: ['log --oneline -1', 'Rule Bash(git push *) from user settings overrides auto mode.'], options: [
+    { n: 1, label: 'Yes' }, { n: 2, label: "Yes, and don't ask again for: python3 *" }, { n: 3, label: 'No' }] });
+  assert.equal(parseChoices('Proceed with import? (y/n)'), null);
+  assert.equal(parseChoices('steps:\n 2. build\n 3. test'), null, 'a list not starting at 1 is no menu');
+  await fs.writeFile(log, '');
+  assert.equal((await call('/api/answer', 'me@x', { pane: 'w9:p1', terminal_id: 't1', seq: 7, key: 'x' })).status, 400);
+  assert.equal((await call('/api/answer', 'me@x', { pane: 'w9:p1', terminal_id: 't1', seq: 7, key: '1' })).status, 200);
+  assert.equal(await fs.readFile(log, 'utf8'), 'agent list\npane send-text w9:p1 1\n');
 });
