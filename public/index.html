@@ -46,6 +46,14 @@ textarea{width:100%;box-sizing:border-box;min-height:80px;background:var(--bg-ma
 .num{position:absolute;top:4px;left:4px;min-width:22px;height:22px;border-radius:99px;background:var(--accent);color:var(--on-accent);font:700 13px/22px var(--font);text-align:center}
 .dur{position:absolute;top:4px;right:4px;font-size:11px;padding:1px 5px;border-radius:6px;background:var(--bg-crust);color:var(--text)}
 .btn.sm{flex:none;padding:8px 14px;font-size:14px}
+.trimbox{display:flex;flex-direction:column;gap:6px;padding:4px 16px}
+.trim{position:relative;height:44px;touch-action:none}.ttrack{position:absolute;inset:0;border-radius:8px;background:color-mix(in srgb,var(--text) 30%,var(--surface-1));overflow:hidden}
+.tsel{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--accent) 45%,transparent);border-top:3px solid var(--accent);border-bottom:3px solid var(--accent);box-sizing:border-box;box-shadow:0 0 0 2000px rgba(0,0,0,.5)}
+.tph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--text);pointer-events:none}
+.th{position:absolute;top:0;bottom:0;width:26px;margin-left:-13px;border:0;border-radius:6px;background:var(--accent);cursor:ew-resize;touch-action:none;padding:0}
+.th::after{content:'';position:absolute;left:11px;top:14px;bottom:14px;width:4px;border-left:2px solid var(--on-accent);border-right:2px solid var(--on-accent);box-sizing:border-box}
+.th:focus-visible{outline:3px solid var(--text)}
+.tnums{display:flex;justify-content:space-between;font-size:14px;color:var(--text-muted)}.tnums b{color:var(--text);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.card{transition:none}}
 </style>
 </head>
@@ -245,8 +253,7 @@ function media(it) {
   <div class="chips">${chip('all', 'Alle')}${chip('video', 'Videos')}${chip('image', 'Fotos')}${items.some(m => m.youtube || m.audio) ? chip('music', 'Musik') : ''}${chip('picked', `Gewählt (${st.picks.length})`)}</div>
   ${st.filter === 'picked' ? (chosen ? `<div class="list">${chosen}</div>` : '<p class="empty">Noch nichts gewählt.</p>') : `<div class="grid">${shown.map(tile).join('')}</div>`}
   ${owner() ? `<label class="label" for="mnote">Notiz an den Agenten</label><textarea id="mnote" oninput="ms(view).note=this.value">${esc(st.note)}</textarea>
-  <button class="btn yes" onclick="mSend()">Senden (${st.picks.length} gewählt)</button>` : ''}
-  ${commentBox(it)}`;
+  <button class="btn yes" onclick="mSend()">Senden (${st.picks.length} gewählt)</button>` : ''}`;
 }
 function mMove(j, d) { const p = ms(view).picks; [p[j], p[j + d]] = [p[j + d], p[j]]; media(view); }
 function mToggle(i) {
@@ -254,36 +261,75 @@ function mToggle(i) {
   k >= 0 ? st.picks.splice(k, 1) : st.picks.push({ label: m.label, in: null, out: null, note: '' });
   mediaDetail(view, i);
 }
-function mMark(i, key) { // takes the playhead; picks the clip if not yet picked
-  const v = document.getElementById('mv'), m = view.items[i];
+// --- trim: the chosen part (in–out) of a clip or track, shown as a bar with two handles; play stays inside it.
+const r1 = x => Math.round(x * 10) / 10;
+function tDur(m) { const v = document.getElementById('mv'); return v && isFinite(v.duration) && v.duration > 0 ? v.duration : m.duration || (m.end ?? 0) + 10 || 30; }
+function tSeg(m) { // what's shown and played: his choice, else the agent's suggestion, else the whole thing
+  const p = pickOf(view, m.label), d = tDur(m);
+  return [p?.in ?? m.start ?? 0, Math.min(d, p?.out ?? m.end ?? d)];
+}
+function tSet(i, a, b) { // stores both ends; the whole clip again counts as "not trimmed"
+  const m = view.items[i], d = tDur(m);
   let p = pickOf(view, m.label); if (!p) ms(view).picks.push(p = { label: m.label, in: null, out: null, note: '' });
-  p[key] = Math.round(v.currentTime * 10) / 10;
-  const t = v.currentTime; mediaDetail(view, i); document.getElementById('mv').currentTime = t;
+  const whole = a <= 0.05 && b >= d - 0.05;
+  p.in = whole ? null : r1(a); p.out = whole ? null : r1(b);
 }
-function mPlaySeg(i) { // plays the agent's suggested part and stops at its end
-  const m = view.items[i], a = document.getElementById('mv');
-  a.currentTime = m.start; a.play().catch(() => {});
-  a.ontimeupdate = () => { if (m.end != null && a.currentTime >= m.end) { a.pause(); a.ontimeupdate = null; } };
+function tDraw(i) {
+  const m = view.items[i], d = tDur(m), [a, b] = tSeg(m), v = document.getElementById('mv'), pct = x => (100 * x / d) + '%';
+  const sel = document.getElementById('tsel'); if (!sel) return;
+  sel.style.left = pct(a); sel.style.width = pct(b - a);
+  document.getElementById('hin').style.left = pct(a); document.getElementById('hout').style.left = pct(b);
+  document.getElementById('tph').style.left = pct(v.currentTime);
+  document.getElementById('tin').textContent = secs(a); document.getElementById('tout').textContent = secs(b);
+  document.getElementById('tlen').textContent = 'Ausschnitt ' + secs(b - a);
 }
+function trimInit(i) {
+  const v = document.getElementById('mv'), bar = document.getElementById('trim'), m = view.items[i]; if (!v || !bar) return;
+  v.onloadedmetadata = () => tDraw(i);
+  let raf = 0;
+  const tick = () => { const [a, b] = tSeg(m);
+    if (!v.paused && v.currentTime >= b) { v.pause(); v.currentTime = a; } // stop at out, ready to play again from in
+    tDraw(i); raf = v.paused ? 0 : requestAnimationFrame(tick); };
+  v.onplay = () => { const [a, b] = tSeg(m); if (v.currentTime < a || v.currentTime >= b - 0.05) v.currentTime = a; if (!raf) raf = requestAnimationFrame(tick); };
+  v.onseeked = v.ontimeupdate = () => tDraw(i);
+  const drag = (h, key) => {
+    h.onpointerdown = e => { e.preventDefault(); h.setPointerCapture(e.pointerId); v.pause(); };
+    h.onpointermove = e => { if (!h.hasPointerCapture(e.pointerId)) return;
+      const r = bar.getBoundingClientRect(), d = tDur(m), t = Math.max(0, Math.min(d, (e.clientX - r.left) / r.width * d));
+      let [a, b] = tSeg(m); key === 'in' ? a = Math.min(t, b - 0.2) : b = Math.max(t, a + 0.2);
+      tSet(i, a, b); v.currentTime = key === 'in' ? a : b; tDraw(i); };
+    h.onpointerup = h.onpointercancel = e => { if (h.hasPointerCapture(e.pointerId)) mediaDetail(view, i, key === 'in' ? tSeg(m)[0] : tSeg(m)[1]); };
+    h.onkeydown = e => { const step = e.key === 'ArrowLeft' ? -0.1 : e.key === 'ArrowRight' ? 0.1 : 0; if (!step) return;
+      e.preventDefault(); let [a, b] = tSeg(m); key === 'in' ? a = Math.max(0, Math.min(a + step, b - 0.2)) : b = Math.min(tDur(m), Math.max(b + step, a + 0.2));
+      tSet(i, a, b); tDraw(i); };
+  };
+  drag(document.getElementById('hin'), 'in'); drag(document.getElementById('hout'), 'out');
+  tDraw(i);
+}
+function tPlay(i) { const v = document.getElementById('mv'); v.currentTime = tSeg(view.items[i])[0]; v.play().catch(() => {}); }
 function mWhole(i) { const p = pickOf(view, view.items[i].label); if (p) { p.in = p.out = null; } mediaDetail(view, i); }
-function mediaDetail(it, i) {
+function mediaDetail(it, i, at) {
   const m = it.items[i], p = pickOf(it, m.label), n = ms(it).picks.indexOf(p), last = it.items.length - 1;
   app.innerHTML = `<header><button class="back" onclick="media(view)">← Alle Shots</button><span>${i + 1} / ${last + 1}</span></header>
   <h2>${esc(m.label)}${n >= 0 ? ` <span class="pill">Nr. ${n + 1}</span>` : ''}</h2>
   ${m.note ? `<p style="margin:0">${esc(m.note)}</p>` : ''}
   <div class="shot">${m.video ? `<video id="mv" src="${fileUrl(m.video)}" ${m.poster ? `poster="${fileUrl(m.poster)}"` : ''} controls playsinline preload="metadata" style="width:100%;display:block;max-height:60vh;background:#000"></video>`
     : m.audio ? `<div style="padding:12px;display:flex;flex-direction:column;gap:8px">
-      ${m.start != null ? `<button class="btn yes" onclick="mPlaySeg(${i})">▶ Vorschlag ${mmss(m.start)}–${mmss(m.end ?? m.start)}</button>` : ''}
       <audio id="mv" src="${fileUrl(m.audio)}" controls preload="metadata" style="width:100%"></audio></div>`
     : m.youtube ? `<iframe src="https://www.youtube-nocookie.com/embed/${ytId(m)}?start=${Math.max(0, Math.floor(+m.start || 0))}&playsinline=1" title="${esc(m.label)}" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="display:block;width:100%;aspect-ratio:16/9;border:0"></iframe><a href="https://www.youtube.com/watch?v=${ytId(m)}&t=${Math.max(0, Math.floor(+m.start || 0))}s" target="_blank" rel="noopener" style="display:block;padding:8px 12px;font-size:14px">Auf YouTube öffnen ↗</a>`
     : `<img src="${fileUrl(m.image)}" alt="${esc(m.label)}">`}</div>
   ${owner() ? `<button class="btn ${p ? 'yes' : 'ghost'}" onclick="mToggle(${i})">${p ? '✓ Genommen (tippen zum Entfernen)' : 'Nehmen'}</button>
-  ${m.video || m.audio ? `<div class="row"><button class="btn ghost" onclick="mMark(${i},'in')">Start hier${p?.in != null ? ': ' + secs(p.in) : ''}</button>
-    <button class="btn ghost" onclick="mMark(${i},'out')">Ende hier${p?.out != null ? ': ' + secs(p.out) : ''}</button></div>
-    ${p && (p.in != null || p.out != null) ? `<button class="btn ghost" onclick="mWhole(${i})">${m.audio ? 'Zurück zum Vorschlag' : 'Ganzer Clip'}</button>` : ''}` : ''}
+  ${m.video || m.audio ? `<div class="trimbox"><div class="trim" id="trim"><div class="ttrack"><div class="tsel" id="tsel"></div></div><i class="tph" id="tph"></i>
+      <button class="th" id="hin" aria-label="Start des Ausschnitts ziehen"></button><button class="th" id="hout" aria-label="Ende des Ausschnitts ziehen"></button></div>
+    <div class="tnums"><b id="tin"></b><span id="tlen"></span><b id="tout"></b></div></div>
+    <button class="btn yes" onclick="tPlay(${i})">▶ Ausschnitt abspielen</button>
+    ${p && (p.in != null || p.out != null) ? `<button class="btn ghost" onclick="mWhole(${i})">${m.start != null ? 'Zurück zum Vorschlag' : 'Ganzer Clip'}</button>` : ''}` : ''}
   ${p ? `<label class="label" for="pn">Notiz zu ${esc(m.label)}</label><textarea id="pn" style="min-height:50px" oninput="pickOf(view,view.items[${i}].label).note=this.value">${esc(p.note)}</textarea>` : ''}` : ''}
   <div class="row"><button class="btn ghost" onclick="mediaDetail(view, ${i - 1})" ${i ? '' : 'disabled'}>← Vorheriger</button>
     <button class="btn ghost" onclick="mediaDetail(view, ${i + 1})" ${i < last ? '' : 'disabled'}>Nächster →</button></div>`;
+  const v = document.getElementById('mv');
+  if (v) { if (at != null) v.currentTime = at; else if (m.video || m.audio) { const go = () => { v.currentTime = tSeg(m)[0]; }; v.readyState ? go() : v.addEventListener('loadedmetadata', go, { once: true }); } }
+  trimInit(i);
 }
 function mSend() {
   const st = ms(view);
