@@ -80,6 +80,8 @@ test('files: videos are served with byte ranges (Safari needs them)', async () =
   assert.equal(await (await get('bytes=7-')).text(), '789');
   assert.equal(await (await get('bytes=-3')).text(), '789');
   assert.equal((await get('bytes=20-')).status, 416);
+  await fs.writeFile(path.join(dir, 's.mp3'), 'x');
+  assert.equal((await fetch(base + '/files/clip/s.mp3', { headers: { 'tailscale-user-login': 'me@x' } })).headers.get('content-type'), 'audio/mpeg');
   assert.equal((await fetch(base + '/files/../server.js', { headers: { 'tailscale-user-login': 'me@x' } })).status, 404);
 });
 

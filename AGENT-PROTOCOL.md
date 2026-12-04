@@ -76,6 +76,9 @@ Before you cut a video, let Hishor pick the shots. Catalog first, he picks, then
 
 - YouTube items (e.g. to pick the music): `{ "label": "M1", "youtube": "<11-char video id>", "start": 42, "note": "Song A" }`.
   The tile uses YouTube's thumbnail, the detail view plays it embedded from `start` seconds. No start/end trim for these.
+- Music files: `{ "label": "T1", "audio": "<id>/t1.mp3", "start": 43.2, "end": 65.0, "note": "Pixabay · 128 BPM · Drop bei 0:51" }`.
+  `start`/`end` is your suggested part (seconds): he gets a "▶ Vorschlag" button that plays exactly that part,
+  and can set his own Start/Ende. His pick comes back with `in`/`out` only if he changed it; otherwise use your part.
 - Put small proxies in `requests/<id>/`: 540p mp4 (`-movflags +faststart`), ~1080px jpg, and a poster jpg
   per clip. Builder only shows them, it never transcodes. Labels must be unique.
 - He sees a grid (Alle / Videos / Fotos / Gewählt), takes shots in his order, sets start/end on clips,

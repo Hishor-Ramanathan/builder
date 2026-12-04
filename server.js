@@ -169,7 +169,7 @@ async function readBody(req) {
   let s = ''; for await (const c of req) { s += c; if (s.length > 1e5) throw new Error('too big'); }
   return JSON.parse(s || '{}');
 }
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4' };
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav' };
 async function serveFile(res, base, rel, sandbox, range) {
   const p = path.resolve(base, '.' + path.sep + rel);
   if (!p.startsWith(base + path.sep)) return send(res, 404, { error: 'not found' });
